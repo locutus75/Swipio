@@ -310,6 +310,7 @@ export function createApi({ now = Date.now } = {}) {
     published: !!c.published,
     finalizedAt: c.finalized_at,
     state: collectionState(c),
+    resultsHidden: !!c.results_hidden,
   });
 
   const serializeItem = (i) => ({
@@ -659,7 +660,7 @@ export function createApi({ now = Date.now } = {}) {
         itemCount: c.item_count,
         swipedCount: c.swiped_count,
         likedCount: c.liked_count,
-        wonCount: c.won_count,
+        wonCount: c.results_hidden ? null : c.won_count, // a surprise until revealed
       })),
     };
   });
@@ -678,15 +679,16 @@ export function createApi({ now = Date.now } = {}) {
       ctx.user.id,
       c.id
     );
+    const hidden = !!c.results_hidden; // the outcome is a surprise until a manager reveals it
     return {
       collection: serializeCollection(c),
       items: items.map((i) => ({
         ...serializeItem(i),
         swipe: i.liked === null ? null : i.liked ? 'like' : 'pass',
-        won: i.allocation_id !== null,
-        collected: i.collected_at !== null,
+        won: hidden ? false : i.allocation_id !== null,
+        collected: hidden ? false : i.collected_at !== null,
         // Units left to hand out; 0 means everything was already picked up (after a reopen).
-        available: Math.max(0, i.quantity - i.picked_up),
+        available: hidden ? i.quantity : Math.max(0, i.quantity - i.picked_up),
       })),
     };
   });
@@ -1034,6 +1036,7 @@ export function createApi({ now = Date.now } = {}) {
     const expiresAt = timestamp(body.expiresAt, 'expiresAt') ?? c.expires_at;
     if (expiresAt !== c.expires_at) checkDeadline(await limitsFor(db, c), expiresAt);
     const published = body.published === undefined ? c.published : body.published ? 1 : 0;
+    const resultsHidden = body.resultsHidden === undefined ? c.results_hidden : body.resultsHidden ? 1 : 0;
     const stmts = [];
     // Moving the deadline into the future re-opens a closed collection.
     let finalizedAt = c.finalized_at;
@@ -1043,8 +1046,8 @@ export function createApi({ now = Date.now } = {}) {
     }
     stmts.push(
       db
-        .prepare('UPDATE collections SET name = ?, description = ?, expires_at = ?, published = ?, finalized_at = ? WHERE id = ?')
-        .bind(name, description, expiresAt, published, finalizedAt, c.id)
+        .prepare('UPDATE collections SET name = ?, description = ?, expires_at = ?, published = ?, finalized_at = ?, results_hidden = ? WHERE id = ?')
+        .bind(name, description, expiresAt, published, finalizedAt, resultsHidden, c.id)
     );
     await db.batch(stmts);
     await finalizeDue(db);

@@ -93,6 +93,9 @@ hand-out: once items are handed out again (or the collection is re-opened) they 
   older allocation, picked-up items, or a restored version), a warning lists it with a
   *Keep one, free the rest* button. The Items tab flags items whose name mentions a group they're
   not in (*Group Dopper?*).
+- **Surprise**: *🙈 Hide results* (Results tab, or the *Surprise* checkbox in Settings, also before
+  the deadline) keeps who gets what hidden from participants; they see "It's a surprise!" until a
+  manager taps *👀 Reveal results*. Managers always see everything
 - **Reset**: removes the whole allocation (who gets what, pickups and take-aways); a version is saved
   first. Afterwards use *Hand out* or reopen the collection.
 - **Versions**: before every change above (and before a restore or import) the allocation is saved

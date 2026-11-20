@@ -576,7 +576,7 @@ async function viewHome() {
   const card = (c) => {
     const pct = c.itemCount ? Math.round((c.swipedCount / c.itemCount) * 100) : 0;
     let cta;
-    if (c.state === 'closed') cta = c.wonCount ? `🎁 You get ${c.wonCount} item${c.wonCount === 1 ? '' : 's'}` : 'See results';
+    if (c.state === 'closed') cta = c.resultsHidden ? '🎁 A surprise, coming soon' : c.wonCount ? `🎁 You get ${c.wonCount} item${c.wonCount === 1 ? '' : 's'}` : 'See results';
     else if (c.itemCount === 0) cta = 'No items yet';
     else if (c.swipedCount === 0) cta = 'Start swiping →';
     else if (c.swipedCount < c.itemCount) cta = 'Continue swiping →';
@@ -873,6 +873,18 @@ function renderChoices(c, items) {
 }
 
 function renderResults(c, items) {
+  if (c.resultsHidden) {
+    return mount(
+      backBar('#/', c.name, countdown(c)),
+      h(
+        'div',
+        { class: 'card empty' },
+        h('div', { class: 'big' }, '🎁'),
+        h('h2', {}, "It's a surprise!"),
+        h('p', {}, 'This collection has closed and the items have been handed out. The organiser will reveal who gets what. Check back later!')
+      )
+    );
+  }
   const won = items.filter((i) => i.won);
   const missed = items.filter((i) => i.swipe === 'like' && !i.won);
   mount(
@@ -1498,6 +1510,7 @@ async function viewAdminCollection(id, tab) {
     h('div', { class: 'grow' },
       h('div', { class: 'row' }, countdown(c, { reload: true })),
       counts,
+      c.resultsHidden && h('div', { class: 'small', style: { marginTop: '4px' } }, '🙈 Results hidden from participants'),
       data.deletesAt && h('div', { class: 'small', style: { color: 'var(--nope)', marginTop: '4px' } }, `🗑 Will be deleted ${formatDate(data.deletesAt)} (${data.limits.planName} plan)`)
     ),
     h('div', { class: 'status-actions' },
@@ -2097,6 +2110,7 @@ async function viewAdminCollection(id, tab) {
             description: f.description,
             expiresAt,
             published: f.published === 'on',
+            resultsHidden: f.resultsHidden === 'on',
           });
           toast('Saved');
           reopen('settings');
@@ -2106,6 +2120,7 @@ async function viewAdminCollection(id, tab) {
       h('label', {}, 'Swiping closes', deadlinePicker(c.expiresAt, data.limits.maxSwipeDays)),
       h('label', {}, 'Description', h('textarea', { name: 'description', rows: 3 }, c.description)),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'published', checked: c.published }), 'Published: invited people can see and swipe this collection'),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'resultsHidden', checked: c.resultsHidden }), 'Surprise: hide who gets what from participants until you reveal it (Results tab)'),
       h('div', { class: 'row spread' },
       h('button', { class: 'primary', type: 'submit' }, 'Save'),
       data.canDelete && h(
@@ -2124,7 +2139,33 @@ async function viewAdminCollection(id, tab) {
     );
 
   // --- results ---
-  const renderResults = () => (data.seeChoices ? renderResultsByPerson() : renderResultTotals());
+  const setResultsHidden = action(async (hidden) => {
+    if (!hidden && !(await confirmDialog('Participants then see what they get (and what was already picked up).', { title: 'Reveal the results?', confirmLabel: '👀 Reveal' }))) return;
+    await api('PATCH', `/api/admin/collections/${id}`, { resultsHidden: hidden });
+    toast(hidden ? 'Results hidden: a surprise for now' : 'Results revealed');
+    reopen();
+  });
+
+  /** Results tab: keep the outcome a surprise, or reveal it. */
+  const renderSurpriseCard = () =>
+    c.resultsHidden
+      ? h('div', { class: 'card surprise-card hidden-on' },
+          h('div', { class: 'grow' },
+            h('strong', {}, '🙈 Hidden from participants'),
+            h('div', { class: 'muted small' }, "They see \"It's a surprise!\" instead of what they get. Reveal it when you're ready.")
+          ),
+          h('button', { class: 'primary', onclick: () => setResultsHidden(false) }, '👀 Reveal results')
+        )
+      : h('div', { class: 'card surprise-card' },
+          h('div', { class: 'grow' },
+            h('strong', {}, '👀 Visible to participants'),
+            h('div', { class: 'muted small' }, 'Want it to be a surprise? Hide who gets what until you reveal it.')
+          ),
+          h('button', { onclick: () => setResultsHidden(true) }, '🙈 Hide results')
+        );
+
+  const renderResults = () =>
+    h('div', { class: 'stack' }, renderSurpriseCard(), data.seeChoices ? renderResultsByPerson() : renderResultTotals());
 
   // Creators: how many of each item were handed out, without who got what.
   const renderResultTotals = () => {

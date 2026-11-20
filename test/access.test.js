@@ -262,3 +262,29 @@ test("a collection's People list only holds people invited to it", async () => {
   assert.equal((await w.anna.c('PUT', `/api/admin/collections/${cid}/members`, { userIds: [cleoId] })).status, 400);
   assert.equal((await w.bob.c('DELETE', `/api/admin/collections/${cid}/people/${cleoId}`)).status, 404);
 });
+
+test('results can be kept a surprise until a manager reveals them', async () => {
+  const w = await world();
+  const { cid, item } = await annasCollection(w);
+  await w.anna.c('POST', '/api/admin/users', { name: 'Bob', email: 'bob@example.com', collectionIds: [cid] });
+  await w.bob.c('PUT', `/api/items/${item.id}/swipe`, { liked: true });
+  await w.anna.c('POST', `/api/admin/collections/${cid}/close`);
+  const a = (await w.anna.c('GET', `/api/admin/collections/${cid}`)).data;
+  await w.anna.c('PATCH', `/api/admin/allocations/${a.allocations[0].id}`, { collected: true });
+
+  // Hidden: Bob sees neither his items nor pickups; managers still see everything
+  assert.equal((await w.anna.c('PATCH', `/api/admin/collections/${cid}`, { resultsHidden: true })).data.collection.resultsHidden, true);
+  let mine = (await w.bob.c('GET', `/api/collections/${cid}`)).data;
+  assert.equal(mine.collection.resultsHidden, true);
+  assert.deepEqual(mine.items.map((i) => [i.won, i.collected, i.available]), [[false, false, 1]]);
+  assert.equal((await w.bob.c('GET', '/api/collections')).data.collections[0].wonCount, null);
+  assert.equal((await w.anna.c('GET', `/api/admin/collections/${cid}`)).data.allocations.length, 1);
+  // Participants can't reveal it themselves
+  assert.equal((await w.bob.c('PATCH', `/api/admin/collections/${cid}`, { resultsHidden: false })).status, 404);
+
+  // Revealed
+  await w.anna.c('PATCH', `/api/admin/collections/${cid}`, { resultsHidden: false });
+  mine = (await w.bob.c('GET', `/api/collections/${cid}`)).data;
+  assert.deepEqual(mine.items.map((i) => [i.won, i.collected]), [[true, true]]);
+  assert.equal((await w.bob.c('GET', '/api/collections')).data.collections[0].wonCount, 1);
+});

@@ -1204,3 +1204,20 @@ dialog.confirm p {
 .status-actions:empty {
   display: none;
 }
+
+/* Results tab: hide/reveal the outcome */
+.surprise-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.surprise-card .grow {
+  flex: 1;
+  min-width: 200px;
+}
+
+.surprise-card.hidden-on {
+  border: 2px dashed var(--brand);
+}
