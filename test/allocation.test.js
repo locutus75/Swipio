@@ -141,3 +141,67 @@ test('someone who already has a product (picked up) only gets a second one if no
   assert.deepEqual(allocate({ items, likes: [...likes, { itemId: 2, userId: 2 }], seed: 'x', fixed }), [{ itemId: 2, userId: 2 }]);
   assert.deepEqual(allocate({ items, likes, seed: 'x', fixed }), [{ itemId: 2, userId: 1 }]);
 });
+
+test('reshuffles so that nobody ends up with 2 fewer items than needed', () => {
+  // Anna likes the books (2) and the lamp (3), Bob the lamp and the plant (4), Cy only the books.
+  // Without reshuffling, Anna could win both the books and the lamp, leaving Cy with nothing.
+  const items = [1, 2, 3, 4].map((id) => ({ id, quantity: 1 }));
+  const likes = [
+    { itemId: 2, userId: 1 }, { itemId: 3, userId: 1 },
+    { itemId: 3, userId: 2 }, { itemId: 4, userId: 2 },
+    { itemId: 2, userId: 3 },
+  ];
+  for (let round = 0; round < 30; round++) {
+    const result = allocate({ items, likes, seed: `fair:${round}` });
+    const got = Object.fromEntries(result.map((r) => [r.itemId, r.userId]));
+    assert.deepEqual(got, { 2: 3, 3: 1, 4: 2 }, `round ${round}: Cy books, Anna lamp, Bob plant`);
+  }
+});
+
+test('picked-up items are never reshuffled', () => {
+  const items = [{ id: 1, quantity: 1 }, { id: 2, quantity: 1 }];
+  const likes = [{ itemId: 1, userId: 1 }, { itemId: 2, userId: 1 }, { itemId: 1, userId: 2 }];
+  // Anna already picked up item 1, so Bob can't get it, even though that leaves him with nothing.
+  const result = allocate({ items, likes, seed: 'x', fixed: [{ itemId: 1, userId: 1 }] });
+  assert.deepEqual(result, [{ itemId: 2, userId: 1 }]);
+});
+
+test('the allocation is as even as possible (checked against every possible outcome)', () => {
+  // Small random cases: compare with the best outcome found by trying all of them.
+  let seed = 7;
+  const random = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+  for (let n = 0; n < 300; n++) {
+    const people = 2 + Math.floor(random() * 3);
+    const itemCount = 2 + Math.floor(random() * 5);
+    const items = Array.from({ length: itemCount }, (_, i) => ({ id: i + 1, quantity: 1 }));
+    const likes = [];
+    for (let u = 1; u <= people; u++) for (const it of items) if (random() < 0.5) likes.push({ itemId: it.id, userId: u });
+    const result = allocate({ items, likes, seed: `case${n}` });
+
+    const sortedCounts = (assignment) => {
+      const c = Array(people).fill(0);
+      for (const u of assignment) if (u) c[u - 1]++;
+      return c.sort((a, b) => a - b);
+    };
+    // Best: hand out as many as possible, and among those the most even (lexicographically largest).
+    let best = null;
+    const options = items.map((it) => [0, ...likes.filter((l) => l.itemId === it.id).map((l) => l.userId)]);
+    const walk = (i, chosen) => {
+      if (i === items.length) {
+        const total = chosen.filter(Boolean).length;
+        const counts = sortedCounts(chosen);
+        // Even = the fewest anyone has is as high as possible, then the next fewest, and so on.
+        const firstDiff = best ? counts.findIndex((v, k) => v !== best.counts[k]) : -1;
+        const moreEven = best && firstDiff >= 0 && counts[firstDiff] > best.counts[firstDiff];
+        if (!best || total > best.total || (total === best.total && moreEven)) best = { total, counts };
+        return;
+      }
+      for (const u of options[i]) walk(i + 1, [...chosen, u]);
+    };
+    walk(0, []);
+    const got = Array(items.length).fill(0);
+    for (const r of result) got[r.itemId - 1] = r.userId;
+    assert.equal(got.filter(Boolean).length, best.total, `case ${n}: everything wanted is handed out`);
+    assert.deepEqual(sortedCounts(got), best.counts, `case ${n}: as even as possible`);
+  }
+});

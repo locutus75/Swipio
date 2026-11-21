@@ -5,6 +5,10 @@
  *   treated as one product with their quantities added up: first everyone who wants the
  *   product gets one, and nobody gets a second while someone else who wants it has none.
  *   Items without a group are each their own product.
+ * - Balancing: if someone has 2+ fewer items than someone else, the items are reshuffled where
+ *   possible: they take an item they liked from someone, who gets another item they liked from
+ *   someone else, and so on, until a person with more items gives one up. Everyone else keeps
+ *   the same number. Repeated until no such reshuffle exists. Picked-up (`fixed`) items stay put.
  * - Leftovers: units of a product that nobody without one wants go to people who liked those
  *   items and already have one of the product (fewest items first, then a seeded draw).
  *   Nobody gets the same item twice.
@@ -39,12 +43,14 @@ export function allocate({ items, likes, seed, fixed = [] }) {
   const has = new Map(); // product key -> Set of userIds that already have one
   const hasProduct = (key) => has.get(key) || has.set(key, new Set()).get(key);
   const seen = new Set(); // `${itemId}:${userId}` already held
+  const groupCount = new Map(); // `${productKey}:${userId}` -> how many of that product they hold
   for (const { itemId, userId } of fixed) {
     const item = itemById.get(itemId);
     if (!item || seen.has(`${itemId}:${userId}`)) continue;
     seen.add(`${itemId}:${userId}`);
     remaining.set(itemId, Math.max(0, remaining.get(itemId) - 1));
     hasProduct(groupOf(item)).add(userId);
+    groupCount.set(`${groupOf(item)}:${userId}`, (groupCount.get(`${groupOf(item)}:${userId}`) || 0) + 1);
     counts.set(userId, (counts.get(userId) || 0) + 1);
   }
 
@@ -81,6 +87,7 @@ export function allocate({ items, likes, seed, fixed = [] }) {
   const give = (item, userId) => {
     remaining.set(item.id, remaining.get(item.id) - 1);
     hasProduct(groupOf(item)).add(userId);
+    groupCount.set(`${groupOf(item)}:${userId}`, (groupCount.get(`${groupOf(item)}:${userId}`) || 0) + 1);
     counts.set(userId, (counts.get(userId) || 0) + 1);
     seen.add(`${item.id}:${userId}`);
     result.push({ itemId: item.id, userId });
@@ -105,6 +112,8 @@ export function allocate({ items, likes, seed, fixed = [] }) {
     pool.sort((a, b) => (counts.get(a) || 0) - (counts.get(b) || 0));
     giveProduct(product, pool.slice(0, qty));
   }
+
+  makeRebalancer({ items, likes, itemById, groupOf, result, counts, remaining, seen, groupCount, rand })();
 
   // Leftovers: everyone who wanted a product now has one (or it ran out). Units that are still
   // free go to people who liked that very item, even if they already have one of the product,
@@ -132,6 +141,101 @@ export function allocate({ items, likes, seed, fixed = [] }) {
   }
 
   return result;
+}
+
+/**
+ * Reshuffles allocations so that nobody has 2+ fewer items than someone else when a chain of
+ * swaps can fix it (see the comment on `allocate`). Works on the state inside `allocate`.
+ */
+function makeRebalancer({ items, likes, itemById, groupOf, result, counts, remaining, seen, groupCount, rand }) {
+  const liked = new Set();
+  const likedBy = new Map(); // userId -> [itemIds]
+  for (const { itemId, userId } of likes) {
+    if (!itemById.has(itemId) || liked.has(`${itemId}:${userId}`)) continue;
+    liked.add(`${itemId}:${userId}`);
+    if (!likedBy.has(userId)) likedBy.set(userId, []);
+    likedBy.get(userId).push(itemId);
+  }
+  const people = shuffle([...likedBy.keys()].sort((a, b) => a - b), rand); // seeded tie-break
+  const gKey = (item, u) => `${groupOf(item)}:${u}`;
+  // Someone can take an item they liked, don't have, and of a product they don't have yet.
+  const canTake = (u, item) => liked.has(`${item.id}:${u}`) && !seen.has(`${item.id}:${u}`) && !(groupCount.get(gKey(item, u)) > 0);
+
+  const move = (entry, to) => {
+    const item = itemById.get(entry.itemId);
+    const from = entry.userId;
+    seen.delete(`${item.id}:${from}`);
+    seen.add(`${item.id}:${to}`);
+    groupCount.set(gKey(item, from), groupCount.get(gKey(item, from)) - 1);
+    groupCount.set(gKey(item, to), (groupCount.get(gKey(item, to)) || 0) + 1);
+    counts.set(from, counts.get(from) - 1);
+    counts.set(to, (counts.get(to) || 0) + 1);
+    entry.userId = to;
+  };
+
+  const holders = new Map(); // itemId -> movable allocation entries (moving changes only their userId)
+  const index = (entry) => {
+    if (!holders.has(entry.itemId)) holders.set(entry.itemId, []);
+    holders.get(entry.itemId).push(entry);
+  };
+  result.forEach(index);
+
+  /** Finds and applies one chain that gives `poor` one more item. */
+  function improve(poor) {
+    const c = counts.get(poor) || 0;
+    const via = new Map([[poor, null]]); // person -> { taker, entry }: taker takes entry from person
+    const unwind = (person) => {
+      while (via.get(person)) {
+        const { taker, entry } = via.get(person);
+        move(entry, taker);
+        person = taker;
+      }
+    };
+    const queue = [poor];
+    while (queue.length) {
+      const taker = queue.shift();
+      for (const itemId of likedBy.get(taker) || []) {
+        const item = itemById.get(itemId);
+        if (!canTake(taker, item)) continue;
+        if (remaining.get(itemId) > 0) {
+          // A free unit: the chain ends here and nobody loses anything.
+          remaining.set(itemId, remaining.get(itemId) - 1);
+          const entry = { itemId, userId: taker };
+          result.push(entry);
+          index(entry);
+          seen.add(`${itemId}:${taker}`);
+          groupCount.set(gKey(item, taker), (groupCount.get(gKey(item, taker)) || 0) + 1);
+          counts.set(taker, (counts.get(taker) || 0) + 1);
+          unwind(taker);
+          return true;
+        }
+        for (const entry of holders.get(itemId) || []) {
+          const owner = entry.userId;
+          if (via.has(owner)) continue;
+          via.set(owner, { taker, entry });
+          if ((counts.get(owner) || 0) >= c + 2) {
+            unwind(owner);
+            return true;
+          }
+          queue.push(owner);
+        }
+      }
+    }
+    return false;
+  }
+
+  return function rebalance() {
+    for (let changed = true; changed; ) {
+      changed = false;
+      const poorestFirst = [...people].sort((a, b) => (counts.get(a) || 0) - (counts.get(b) || 0));
+      for (const person of poorestFirst) {
+        if (improve(person)) {
+          changed = true;
+          break;
+        }
+      }
+    }
+  };
 }
 
 /** Items count as the same product when their names match, ignoring case and extra spaces. */

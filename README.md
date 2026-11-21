@@ -73,7 +73,13 @@ When a collection closes:
 2. Contested items go to the people who liked them and have been allocated the **fewest
    items so far**. Remaining ties are broken by a seeded random draw, so results are fair
    and can be reproduced. The least contested items are handed out first.
-3. **Leftovers**: units nobody without one of the product wants go to people who liked that item
+3. **Even out**: if someone has 2 or more fewer items than someone else, items are reshuffled
+   where possible. They get an item they liked from someone else, who in turn gets another
+   item they liked, and so on, until someone with more items gives one up. Everyone else keeps
+   the same number of items. This repeats until no such reshuffle is possible, so everyone gets
+   as close to the same number as their likes allow (someone who liked only 2 items can't get 5).
+   Picked-up items are never moved.
+4. **Leftovers**: units nobody without one of the product wants go to people who liked that item
    and already have one of the product, one at a time to whoever has the fewest items. Nobody gets
    the same item twice. So if only Eline wants three different Doppers, she gets all three; if Kim
    also wants one, Kim gets one first.
