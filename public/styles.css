@@ -1316,3 +1316,9 @@ dialog.confirm p {
 @media (prefers-reduced-motion: reduce) {
   .sb-bot .sb-rig, .sb-bot .sb-eye, .sb-bot .sb-antenna, .sb-emote, .sb-bubble { animation: none !important; }
 }
+
+/* Results: "Why?" per person */
+.why-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.why-stat { display: grid; justify-items: center; padding: 10px 6px; border-radius: 12px; background: var(--surface-2); }
+.why-stat strong { font-size: 22px; font-variant-numeric: tabular-nums; }
+.why-ok { background: color-mix(in srgb, var(--like) 12%, var(--surface)); }

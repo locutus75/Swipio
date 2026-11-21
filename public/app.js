@@ -2284,6 +2284,10 @@ async function viewAdminCollection(id, tab) {
     };
     for (const a of data.allocations) group(a.userId, a.userName).list.push(a);
     if (isAdmin) for (const x of data.removed) group(x.userId, x.userName).removed.push(x);
+    // Also people who liked something but got nothing, so they don't silently disappear.
+    for (const m of data.members) {
+      if (m.canLike !== false && data.choices.some((c) => c.userId === m.id && c.liked)) group(m.id, m.name);
+    }
     const allocatedCount = new Map();
     data.allocations.forEach((a) => allocatedCount.set(a.itemId, (allocatedCount.get(a.itemId) || 0) + 1));
     const leftovers = data.items.map((i) => ({ ...i, left: i.quantity - (allocatedCount.get(i.id) || 0) })).filter((i) => i.left > 0);
@@ -2399,6 +2403,69 @@ async function viewAdminCollection(id, tab) {
         isAdmin && h('button', { class: 'primary', onclick: fixDuplicates }, 'Keep one, free the rest')
       );
 
+    // ---- "Why?" per person: what they liked, what they got, and where the rest went ----
+    const countOf = (userId) => byUser.get(userId)?.list.length || 0;
+    function whyFor(userId) {
+      const mine = data.allocations.filter((a) => a.userId === userId);
+      const count = mine.length;
+      const gotIds = new Set(mine.map((a) => a.itemId));
+      const myProducts = new Set(mine.map((a) => productOf(a.itemId)));
+      const liked = [...new Set(data.choices.filter((c) => c.userId === userId && c.liked).map((c) => c.itemId))].filter((iid) => itemById.has(iid));
+      const othersLiked = (iid) => data.choices.some((c) => c.itemId === iid && c.liked && c.userId !== userId);
+      const missed = liked
+        .filter((iid) => !gotIds.has(iid))
+        .map((iid) => {
+          const title = itemById.get(iid).title;
+          if (data.removed.some((x) => x.userId === userId && x.itemId === iid)) return { title, text: 'Taken away from them' };
+          if (myProducts.has(productOf(iid))) return { title, text: `They already have one of “${productLabel(iid)}” (one per product first)` };
+          const holders = data.allocations.filter((a) => a.itemId === iid).map((a) => ({ name: a.userName, count: countOf(a.userId), collected: a.collected }));
+          if (!holders.length) return { title, text: 'Not handed out (see “Not handed out”)' };
+          const unfair = holders.some((x) => !x.collected && x.count >= count + 2);
+          return {
+            title,
+            unfair,
+            text: `Went to ${holders.map((x) => `${x.name} (${plural(x.count, 'item')}${x.collected ? ', picked up' : ''})`).join(', ')}`,
+          };
+        });
+      return {
+        liked: liked.length,
+        count,
+        pickedUp: mine.filter((a) => a.collected).length,
+        onlyThem: mine.filter((a) => !othersLiked(a.itemId)).length,
+        missed,
+        unfair: missed.some((m) => m.unfair),
+      };
+    }
+    const unfairPeople = [...byUser.keys()].filter((u) => whyFor(u).unfair);
+
+    function openWhySheet(userId, name) {
+      const w = whyFor(userId);
+      const stat = (label, value) => h('div', { class: 'why-stat' }, h('strong', {}, String(value)), h('span', { class: 'muted small' }, label));
+      openSheet(
+        `Why ${name} gets ${w.count}`,
+        h(
+          'div',
+          { class: 'stack' },
+          h('div', { class: 'why-stats' }, stat('liked', w.liked), stat('got', w.count), stat('picked up', w.pickedUp)),
+          w.onlyThem > 0 &&
+            h('p', { class: 'small', style: { margin: 0 } }, `${plural(w.onlyThem, 'item')} of these nobody else wanted, so ${name} got ${w.onlyThem === 1 ? 'it' : 'them'} without anyone missing out.`),
+          w.missed.length
+            ? h('div', {},
+                h('h3', { style: { margin: '4px 0 6px' } }, 'Liked, but not theirs'),
+                h('div', { class: 'card' }, w.missed.map((m) =>
+                  h('div', { class: 'item-row' },
+                    h('div', { class: 'grow' }, h('div', { class: 'name' }, m.unfair ? `⚠ ${m.title}` : m.title), h('div', { class: 'muted small' }, m.text))
+                  )
+                ))
+              )
+            : w.liked > 0 && h('p', { class: 'small', style: { margin: 0 } }, `${name} got everything they liked.`),
+          w.unfair
+            ? h('div', { class: 'card warning-card small' }, `⚠ Something ${name} liked went to someone with 2 or more items more. Use “Hand out → Redo everything” to even it out (picked-up items stay put).`)
+            : h('div', { class: 'card small why-ok' }, `✓ As even as the likes allow: nothing ${name} liked went to someone with 2 or more items more than ${name}. People who liked fewer items go first in a tie.`)
+        )
+      );
+    }
+
     const allocationRow = (a, g) =>
       h(
         'div',
@@ -2446,6 +2513,12 @@ async function viewAdminCollection(id, tab) {
       'div',
       {},
       counter,
+      byUser.size > 1 && (() => {
+        const counts = [...byUser.values()].map((g) => g.list.length);
+        return h('p', { class: 'muted small', style: { marginTop: 0 } }, `Items per person: ${Math.min(...counts)}–${Math.max(...counts)}. Tap “Why?” next to someone to see how their share came about.`);
+      })(),
+      unfairPeople.length > 0 &&
+        h('div', { class: 'card warning-card small' }, `⚠ Could be more even for ${names(unfairPeople.map((u) => byUser.get(u).name))}. Use “Hand out → Redo everything”.`),
       duplicateWarning,
       isAdmin &&
         h(
@@ -2463,7 +2536,7 @@ async function viewAdminCollection(id, tab) {
         ? h(
             'div',
             { class: 'list' },
-            [...byUser.values()].map((g) =>
+            [...byUser.entries()].map(([userId, g]) =>
               h(
                 'div',
                 { class: 'card' },
@@ -2471,9 +2544,13 @@ async function viewAdminCollection(id, tab) {
                   'div',
                   { class: 'row spread' },
                   h('h3', { style: { margin: 0 } }, `${g.name} · ${g.list.length}`),
-                  isAdmin && g.list.length > 1 &&
-                    h('button', { class: 'ghost small', onclick: takeAway(g.list, `Take all ${g.list.length} items away from ${g.name}?`, g.name) }, 'Take all away')
+                  h('div', { class: 'row' },
+                    h('button', { class: 'chip', onclick: () => openWhySheet(userId, g.name) }, unfairPeople.includes(userId) ? '⚠ Why?' : 'Why?'),
+                    isAdmin && g.list.length > 1 &&
+                      h('button', { class: 'ghost small', onclick: takeAway(g.list, `Take all ${g.list.length} items away from ${g.name}?`, g.name) }, 'Take all away')
+                  )
                 ),
+                g.list.length === 0 && h('p', { class: 'muted small', style: { margin: '6px 0 0' } }, 'Nothing this time. Tap “Why?” to see where their likes went.'),
                 g.list.map((a) => allocationRow(a, g)),
                 g.removed.length > 0 &&
                   h('div', { class: 'removed' }, h('div', { class: 'muted small' }, 'Taken away'), g.removed.map(removedRow))

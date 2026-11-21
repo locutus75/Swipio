@@ -14,8 +14,9 @@
  *   Nobody gets the same item twice.
  * - A product liked by no more people than its quantity goes to everyone who liked it.
  * - A contested product (more likers than units) is handed out fairly: likers who have
- *   received the fewest items so far go first, and remaining ties are broken by a
- *   seeded shuffle so results are reproducible.
+ *   received the fewest items so far go first. Among those, whoever liked the fewest items
+ *   goes first, so liking a few popular things doesn't put you behind someone who liked
+ *   everything. Remaining ties are broken by a seeded shuffle so results are reproducible.
  * - Contested products are processed from least to most contested, so that a person
  *   winning a hotly contested product does not also hoover up the easier ones.
  * - `fixed` allocations (e.g. items already picked up when an admin redoes the allocation)
@@ -68,6 +69,14 @@ export function allocate({ items, likes, seed, fixed = [] }) {
     if (!likedItems.get(k).includes(itemId)) likedItems.get(k).push(itemId);
   }
 
+  // How many items each person liked: in a tie, whoever liked fewer goes first.
+  const likeCount = new Map();
+  for (const k of new Set(likes.filter((l) => itemById.has(l.itemId)).map((l) => `${l.itemId}:${l.userId}`))) {
+    const userId = Number(k.split(':')[1]);
+    likeCount.set(userId, (likeCount.get(userId) || 0) + 1);
+  }
+  const fewestFirst = (a, b) => (counts.get(a) || 0) - (counts.get(b) || 0) || (likeCount.get(a) || 0) - (likeCount.get(b) || 0);
+
   const result = [];
   /** Gives each winner one concrete item of the product, preferring an item they liked. */
   const giveProduct = (product, winners) => {
@@ -109,11 +118,11 @@ export function allocate({ items, likes, seed, fixed = [] }) {
   for (const { product, likers, qty } of contested) {
     const pool = shuffle([...likers].sort((a, b) => a - b), rand);
     // Array#sort is stable, so the shuffle decides among equal counts.
-    pool.sort((a, b) => (counts.get(a) || 0) - (counts.get(b) || 0));
+    pool.sort(fewestFirst);
     giveProduct(product, pool.slice(0, qty));
   }
 
-  makeRebalancer({ items, likes, itemById, groupOf, result, counts, remaining, seen, groupCount, rand })();
+  makeRebalancer({ items, likes, itemById, groupOf, result, counts, remaining, seen, groupCount, rand, fewestFirst })();
 
   // Leftovers: everyone who wanted a product now has one (or it ran out). Units that are still
   // free go to people who liked that very item, even if they already have one of the product,
@@ -147,7 +156,7 @@ export function allocate({ items, likes, seed, fixed = [] }) {
  * Reshuffles allocations so that nobody has 2+ fewer items than someone else when a chain of
  * swaps can fix it (see the comment on `allocate`). Works on the state inside `allocate`.
  */
-function makeRebalancer({ items, likes, itemById, groupOf, result, counts, remaining, seen, groupCount, rand }) {
+function makeRebalancer({ items, likes, itemById, groupOf, result, counts, remaining, seen, groupCount, rand, fewestFirst }) {
   const liked = new Set();
   const likedBy = new Map(); // userId -> [itemIds]
   for (const { itemId, userId } of likes) {
@@ -227,7 +236,7 @@ function makeRebalancer({ items, likes, itemById, groupOf, result, counts, remai
   return function rebalance() {
     for (let changed = true; changed; ) {
       changed = false;
-      const poorestFirst = [...people].sort((a, b) => (counts.get(a) || 0) - (counts.get(b) || 0));
+      const poorestFirst = [...people].sort(fewestFirst);
       for (const person of poorestFirst) {
         if (improve(person)) {
           changed = true;

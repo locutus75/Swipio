@@ -71,8 +71,9 @@ When a collection closes:
    one product with 3 units.
 1. If no more people liked an item than there are units, everyone who liked it gets one.
 2. Contested items go to the people who liked them and have been allocated the **fewest
-   items so far**. Remaining ties are broken by a seeded random draw, so results are fair
-   and can be reproduced. The least contested items are handed out first.
+   items so far**. If that's a tie, whoever **liked fewer items** goes first, so liking a few
+   popular things doesn't put you behind someone who liked everything. Remaining ties are broken
+   by a seeded random draw, so results are fair and can be reproduced. The least contested items are handed out first.
 3. **Even out**: if someone has 2 or more fewer items than someone else, items are reshuffled
    where possible. They get an item they liked from someone else, who in turn gets another
    item they liked, and so on, until someone with more items gives one up. Everyone else keeps
@@ -85,6 +86,10 @@ When a collection closes:
    also wants one, Kim gets one first.
 
 **After the allocation.** On a closed collection's Results tab whoever manages it can:
+- Tap **Why?** next to someone to see how their share came about: how many items they liked, got
+  and picked up, how many nobody else wanted, and where each item they liked but didn't get went
+  (and how many items that person has). A ⚠ marks someone for whom it could be more even; *Hand
+  out → Redo everything* fixes that. People who got nothing are listed too.
 - See under **Not handed out** why each leftover item wasn't given to anyone (e.g. *Wanted by Kim*,
   *Taken away from Egbert*, *Only liked by someone who no longer participates*, *Nobody wanted this*).
 - **Take items away** from someone (✕ per item, or *Take all away*). The units become free, and

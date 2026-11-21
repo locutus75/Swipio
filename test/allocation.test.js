@@ -205,3 +205,18 @@ test('the allocation is as even as possible (checked against every possible outc
     assert.deepEqual(sortedCounts(got), best.counts, `case ${n}: as even as possible`);
   }
 });
+
+test('in a tie, whoever liked fewer items goes first', () => {
+  // Two items, three people: someone gets nothing. Anna only wants the lamp (1), Cy only the
+  // vase (2), Bob wants both. Bob liked the most, so he is the one who misses out.
+  const items = [{ id: 1, quantity: 1 }, { id: 2, quantity: 1 }];
+  const likes = [
+    { itemId: 1, userId: 1 },
+    { itemId: 1, userId: 2 }, { itemId: 2, userId: 2 },
+    { itemId: 2, userId: 3 },
+  ];
+  for (let round = 0; round < 30; round++) {
+    const got = Object.fromEntries(allocate({ items, likes, seed: `tie:${round}` }).map((r) => [r.itemId, r.userId]));
+    assert.deepEqual(got, { 1: 1, 2: 3 }, `round ${round}: Anna the lamp, Cy the vase`);
+  }
+});
