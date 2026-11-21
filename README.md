@@ -64,8 +64,8 @@ can pick up.
 ### How items are allocated
 
 When a collection closes:
-0. Items in the same **group** count as **one product**, and nobody gets more than one of it. Set
-   the group in an item's edit panel (*Max 1 per person: group*), e.g. "Dopper" for two different
+0. Items in the same **group** count as **one product**: everyone who wants it gets one before
+   anyone gets a second. Set the group in an item's edit panel (*Group (same product)*), e.g. "Dopper" for two different
    Dopper mugs; the app suggests an existing group when the name mentions it. Items without a
    group are grouped by name (ignoring capitals and extra spaces), so "Dopper" added three times is
    one product with 3 units.
@@ -73,6 +73,10 @@ When a collection closes:
 2. Contested items go to the people who liked them and have been allocated the **fewest
    items so far**. Remaining ties are broken by a seeded random draw, so results are fair
    and can be reproduced. The least contested items are handed out first.
+3. **Leftovers**: units nobody without one of the product wants go to people who liked that item
+   and already have one of the product, one at a time to whoever has the fewest items. Nobody gets
+   the same item twice. So if only Eline wants three different Doppers, she gets all three; if Kim
+   also wants one, Kim gets one first.
 
 **After the allocation.** On a closed collection's Results tab whoever manages it can:
 - See under **Not handed out** why each leftover item wasn't given to anyone (e.g. *Wanted by Kim*,
@@ -89,8 +93,8 @@ When a collection closes:
 Both use everyone's likes and the participant list as they are now. Take-aways only steer the next
 hand-out: once items are handed out again (or the collection is re-opened) they are forgotten.
 
-- **Duplicates warning**: if someone holds more than one item of the same product (e.g. from an
-  older allocation, picked-up items, or a restored version), a warning lists it with a
+- **Duplicates warning**: if someone holds more than one item of a product while someone else who
+  wants it has none (e.g. from an older allocation, picked-up items, or a restored version), a warning lists it with a
   *Keep one, free the rest* button. The Items tab flags items whose name mentions a group they're
   not in (*Group Dopper?*).
 - **Surprise**: *🙈 Hide results* (Results tab, or the *Surprise* checkbox in Settings, also before

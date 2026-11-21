@@ -1691,10 +1691,10 @@ async function viewAdminCollection(id, tab) {
     const groupField = h(
       'label',
       {},
-      'Max 1 per person: group',
+      'Group (same product)',
       group,
       groupList,
-      h('div', { class: 'muted small', style: { fontWeight: 'normal', marginTop: '4px' } }, 'Give similar items the same group (e.g. two different Dopper mugs). Nobody gets more than one item of a group.')
+      h('div', { class: 'muted small', style: { fontWeight: 'normal', marginTop: '4px' } }, 'Give similar items the same group (e.g. two different Dopper mugs). Everyone who wants one gets one first; someone only gets a second when nobody else wants it.')
     );
     const imageUrl = h('input', { name: 'imageUrl', type: 'url', placeholder: 'https://…', value: item?.image?.startsWith('http') ? item.image : '' });
 
@@ -2287,7 +2287,14 @@ async function viewAdminCollection(id, tab) {
       const productLikers = new Set(
         data.choices.filter((c) => siblings.has(c.itemId) && c.liked && !excluded(c.userId, c.itemId)).map((c) => c.userId)
       );
-      const eligible = [...productLikers].filter((u) => !holders.has(u)).map(memberName).filter(Boolean);
+      // Those without one of this product go first; leftovers can also go to people who liked this
+      // very item and already have another one of the product (but never the same item twice).
+      const itemHolders = new Set(data.allocations.filter((a) => a.itemId === item.id).map((a) => a.userId));
+      const eligibleIds = new Set([
+        ...[...productLikers].filter((u) => !holders.has(u)),
+        ...memberLikers.filter((u) => !itemHolders.has(u) && !excluded(u, item.id)),
+      ]);
+      const eligible = [...eligibleIds].map(memberName).filter(Boolean);
       const formerLikes = item.likes - memberLikers.length; // likes from people no longer participating
       if (eligible.length) return { canHandOut: true, text: `Wanted by ${names(eligible)}. Tap "Hand out free items".` };
       const former = formerLikes > 0 ? `${plural(formerLikes, 'person', 'people')} who no longer participate${formerLikes === 1 ? 's' : ''}` : '';
@@ -2305,8 +2312,9 @@ async function viewAdminCollection(id, tab) {
       `${plural(data.allocations.length, 'item')} allocated · ${data.allocations.filter((a) => a.collected).length} collected. Tick items off as people pick them up.`;
     const counter = h('p', { class: 'muted' }, summary());
 
-    // People holding more than one item of the same product (same group, or same name). The
-    // allocation never does this, but older allocations, picked-up items or a restored version can.
+    // People holding more than one item of the same product (same group, or same name) while
+    // someone else who wants that product has none. The allocation only hands out a second one
+    // when nobody else wants it, but older allocations, picked-up items or a restored version can.
     const itemById = new Map(data.items.map((i) => [i.id, i]));
     const productOf = (itemId) => {
       const item = itemById.get(itemId);
@@ -2316,6 +2324,16 @@ async function viewAdminCollection(id, tab) {
       const item = itemById.get(itemId);
       return item ? item.group || item.title : '?';
     };
+    /** People who liked an item of this product (not taken away from them) and have none of it. */
+    const waitingFor = (key) => {
+      const holders = new Set(data.allocations.filter((a) => productOf(a.itemId) === key).map((a) => a.userId));
+      const likers = new Set(
+        data.choices
+          .filter((ch) => ch.liked && productOf(ch.itemId) === key && !data.removed.some((x) => x.userId === ch.userId && x.itemId === ch.itemId))
+          .map((ch) => ch.userId)
+      );
+      return [...likers].filter((u) => !holders.has(u)).map((u) => data.members.find((m) => m.id === u)?.name).filter(Boolean);
+    };
     const duplicates = [];
     for (const [userId, g] of byUser) {
       const perProduct = new Map();
@@ -2324,7 +2342,11 @@ async function viewAdminCollection(id, tab) {
         if (!perProduct.has(key)) perProduct.set(key, []);
         perProduct.get(key).push(a);
       }
-      for (const list of perProduct.values()) if (list.length > 1) duplicates.push({ userId, name: g.name, list });
+      for (const [key, list] of perProduct) {
+        if (list.length < 2) continue;
+        const waiting = waitingFor(key);
+        if (waiting.length) duplicates.push({ userId, name: g.name, list, waiting });
+      }
     }
     const duplicateIds = new Set(duplicates.flatMap((d) => d.list.map((a) => a.id)));
 
@@ -2349,12 +2371,12 @@ async function viewAdminCollection(id, tab) {
       h(
         'div',
         { class: 'card warning-card stack' },
-        h('strong', {}, '⚠ Someone has more than one of the same product'),
+        h('strong', {}, '⚠ Someone has more than one of a product that others still want'),
         h(
           'div',
           { class: 'small' },
           duplicates.map((d) =>
-            h('div', {}, `${d.name}: ${d.list.length}× ${productLabel(d.list[0].itemId)}`, h('span', { class: 'muted' }, ` (${d.list.map((a) => a.itemTitle).join(' / ')})`))
+            h('div', {}, `${d.name}: ${d.list.length}× ${productLabel(d.list[0].itemId)}`, h('span', { class: 'muted' }, ` (${d.list.map((a) => a.itemTitle).join(' / ')}) · still wanted by ${names(d.waiting)}`))
           )
         ),
         isAdmin && h('button', { class: 'primary', onclick: fixDuplicates }, 'Keep one, free the rest')

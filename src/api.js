@@ -49,8 +49,9 @@ export function createApi({ now = Date.now } = {}) {
 
   /** Items and the likes of current members (minus items an admin took away): the input for an allocation. */
   async function allocationInput(db, collectionId) {
-    // Same group (or, without one, the same name) = same product, so nobody gets two of it:
-    // e.g. three separate "Dopper" items, or two different mugs both in the group "Dopper".
+    // Same group (or, without one, the same name) = same product: everyone who wants it gets one
+    // before anyone gets a second, e.g. three separate "Dopper" items, or two different mugs both in
+    // the group "Dopper". Leftovers can go to someone who already has one (see allocation.js).
     const items = (
       await all(db, 'SELECT id, quantity, title, product_group FROM items WHERE collection_id = ?', collectionId)
     ).map((i) => ({

@@ -86,7 +86,7 @@ test('a different seed can change who wins a tie', () => {
   assert.ok(winners.size > 1, 'redoing with a new round should be able to pick someone else');
 });
 
-test('nobody gets two of the same product, even when it is entered as separate items', () => {
+test('a product entered as separate items: one each first, leftovers to whoever still wants them', () => {
   // Three separate "Dopper" items, one unit each. Anna likes all three; Bob likes one.
   const items = [1, 2, 3].map((id) => ({ id, quantity: 1, group: 'dopper' }));
   const likes = [
@@ -98,10 +98,30 @@ test('nobody gets two of the same product, even when it is entered as separate i
   const result = allocate({ items, likes, seed: 's' });
   const perUser = {};
   for (const { userId } of result) perUser[userId] = (perUser[userId] || 0) + 1;
-  assert.deepEqual(perUser, { 1: 1, 2: 1 });
-  // Bob gets the one he liked; Anna one of the others
+  // Bob gets the one he liked; nobody else wants the other two, so Anna gets both
+  assert.deepEqual(perUser, { 1: 2, 2: 1 });
   assert.equal(result.find((r) => r.userId === 2).itemId, 2);
-  assert.notEqual(result.find((r) => r.userId === 1).itemId, 2);
+  assert.deepEqual(result.filter((r) => r.userId === 1).map((r) => r.itemId).sort(), [1, 3]);
+});
+
+test('leftovers of a product are shared fairly among people who want more', () => {
+  // Five Doppers; Anna and Bob like all of them, Cy likes one.
+  const items = [1, 2, 3, 4, 5].map((id) => ({ id, quantity: 1, group: 'dopper' }));
+  const likes = [];
+  for (const u of [1, 2]) for (const id of [1, 2, 3, 4, 5]) likes.push({ itemId: id, userId: u });
+  likes.push({ itemId: 5, userId: 3 });
+  const result = allocate({ items, likes, seed: 'y' });
+  const perUser = {};
+  for (const { userId } of result) perUser[userId] = (perUser[userId] || 0) + 1;
+  assert.equal(result.length, 5, 'all handed out');
+  assert.equal(perUser[3], 1, 'Cy gets one');
+  assert.deepEqual([perUser[1], perUser[2]].sort(), [2, 2], 'Anna and Bob share the rest');
+  assert.equal(new Set(result.map((r) => r.itemId)).size, 5);
+});
+
+test('nobody gets the same item twice, even with units left over', () => {
+  const items = [{ id: 1, quantity: 3 }];
+  assert.deepEqual(allocate({ items, likes: [{ itemId: 1, userId: 1 }], seed: 'z' }), [{ itemId: 1, userId: 1 }]);
 });
 
 test('a product entered as separate items is shared out over the most people', () => {
@@ -114,8 +134,10 @@ test('a product entered as separate items is shared out over the most people', (
   assert.equal(new Set(result.map((r) => r.itemId)).size, 3, 'each item used once');
 });
 
-test('someone who already has a product (picked up) does not get a second one', () => {
+test('someone who already has a product (picked up) only gets a second one if nobody else wants it', () => {
   const items = [{ id: 1, quantity: 1, group: 'dopper' }, { id: 2, quantity: 1, group: 'dopper' }];
   const likes = [{ itemId: 1, userId: 1 }, { itemId: 2, userId: 1 }];
-  assert.deepEqual(allocate({ items, likes, seed: 'x', fixed: [{ itemId: 1, userId: 1 }] }), []);
+  const fixed = [{ itemId: 1, userId: 1 }];
+  assert.deepEqual(allocate({ items, likes: [...likes, { itemId: 2, userId: 2 }], seed: 'x', fixed }), [{ itemId: 2, userId: 2 }]);
+  assert.deepEqual(allocate({ items, likes, seed: 'x', fixed }), [{ itemId: 2, userId: 1 }]);
 });

@@ -199,13 +199,18 @@ test('items with the same name count as one product when allocating', async () =
   const cid = (await admin('POST', '/api/admin/collections', { name: 'C', expiresAt: srv.now() + HOUR, published: true })).data.collection.id;
   const ids = [];
   for (const title of ['Dopper', 'dopper ', 'DOPPER']) ids.push((await admin('POST', `/api/admin/collections/${cid}/items`, { title })).data.item.id);
-  const { data } = await admin('POST', '/api/admin/users', { name: 'Ann', email: 'ann@example.com', collectionIds: [cid] });
-  const ann = srv.client();
-  await ann('POST', `/api/invites/${data.user.inviteToken}`, { password: 'annpassword' });
-  for (const id of ids) await ann('PUT', `/api/items/${id}/swipe`, { liked: true });
+  const join = async (name) => {
+    const { data } = await admin('POST', '/api/admin/users', { name, email: `${name}@example.com`, collectionIds: [cid] });
+    const c = srv.client();
+    await c('POST', `/api/invites/${data.user.inviteToken}`, { password: `${name}password` });
+    return c;
+  };
+  const people = [await join('ann'), await join('bob'), await join('cy')];
+  for (const p of people) for (const id of ids) await p('PUT', `/api/items/${id}/swipe`, { liked: true });
   await admin('POST', `/api/admin/collections/${cid}/close`);
-  const won = (await ann('GET', `/api/collections/${cid}`)).data.items.filter((i) => i.won);
-  assert.equal(won.length, 1, 'only one Dopper');
+  for (const p of people) {
+    assert.equal((await p('GET', `/api/collections/${cid}`)).data.items.filter((i) => i.won).length, 1, 'one Dopper each');
+  }
 });
 
 test('items in the same group count as one product, even with different names', async () => {
@@ -229,12 +234,19 @@ test('items in the same group count as one product, even with different names', 
   await eline('POST', `/api/invites/${data.user.inviteToken}`, { password: 'elinepassword' });
   for (const id of [a.id, b.id, c.id]) await eline('PUT', `/api/items/${id}/swipe`, { liked: true });
   await admin('POST', `/api/admin/collections/${cid}/close`);
-  const won = (await eline('GET', `/api/collections/${cid}`)).data.items.filter((i) => i.won).map((i) => i.title);
-  assert.equal(won.length, 2, 'one mug plus the facewash bar');
-  assert.ok(won.includes('Facewash bar'));
-
-  // Clearing the group splits them again (after a redo)
-  await admin('PATCH', `/api/admin/items/${b.id}`, { group: '' });
-  await admin('POST', `/api/admin/collections/${cid}/reallocate`, { keepCollected: false });
+  // Nobody else wants them, so Eline gets both mugs (leftovers) and the facewash bar
   assert.equal((await eline('GET', `/api/collections/${cid}`)).data.items.filter((i) => i.won).length, 3);
+
+  // Once Kim also wants a mug, the group makes sure Kim gets one before Eline gets a second
+  const kimInvite = (await admin('POST', '/api/admin/users', { name: 'Kim', email: 'kim@example.com', collectionIds: [cid] })).data;
+  const kim = srv.client();
+  await kim('POST', `/api/invites/${kimInvite.user.inviteToken}`, { password: 'kimpassword' });
+  await admin('PUT', `/api/admin/collections/${cid}/choices`, { userId: kimInvite.user.id, itemId: a.id, liked: true });
+  await admin('POST', `/api/admin/collections/${cid}/reallocate`, { keepCollected: false });
+  const elineWon = (await eline('GET', `/api/collections/${cid}`)).data.items.filter((i) => i.won).map((i) => i.title);
+  assert.deepEqual(elineWon.sort(), ['Facewash bar', 'Travel mug Dopper black 300 ml']);
+  assert.deepEqual((await kim('GET', `/api/collections/${cid}`)).data.items.filter((i) => i.won).map((i) => i.title), ['Dopper travel mug zwart 400 ml']);
+
+  // Clearing the group splits them again
+  assert.equal((await admin('PATCH', `/api/admin/items/${b.id}`, { group: '' })).data.item.group, null);
 });

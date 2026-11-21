@@ -2,8 +2,12 @@
  * Decides who gets which item once a collection's timer has expired.
  *
  * - Items that are the same product (same `group`, e.g. three separate "Dopper" items) are
- *   treated as one product with their quantities added up: nobody gets more than one of a
- *   product. Items without a group are each their own product.
+ *   treated as one product with their quantities added up: first everyone who wants the
+ *   product gets one, and nobody gets a second while someone else who wants it has none.
+ *   Items without a group are each their own product.
+ * - Leftovers: units of a product that nobody without one wants go to people who liked those
+ *   items and already have one of the product (fewest items first, then a seeded draw).
+ *   Nobody gets the same item twice.
  * - A product liked by no more people than its quantity goes to everyone who liked it.
  * - A contested product (more likers than units) is handed out fairly: likers who have
  *   received the fewest items so far go first, and remaining ties are broken by a
@@ -34,7 +38,7 @@ export function allocate({ items, likes, seed, fixed = [] }) {
   const counts = new Map(); // userId -> items received
   const has = new Map(); // product key -> Set of userIds that already have one
   const hasProduct = (key) => has.get(key) || has.set(key, new Set()).get(key);
-  const seen = new Set();
+  const seen = new Set(); // `${itemId}:${userId}` already held
   for (const { itemId, userId } of fixed) {
     const item = itemById.get(itemId);
     if (!item || seen.has(`${itemId}:${userId}`)) continue;
@@ -71,11 +75,15 @@ export function allocate({ items, likes, seed, fixed = [] }) {
         product.items.find((i) => liked.includes(i.id) && remaining.get(i.id) > 0) ||
         product.items.find((i) => remaining.get(i.id) > 0);
       if (!item) continue;
-      remaining.set(item.id, remaining.get(item.id) - 1);
-      hasProduct(product.key).add(userId);
-      counts.set(userId, (counts.get(userId) || 0) + 1);
-      result.push({ itemId: item.id, userId });
+      give(item, userId);
     }
+  };
+  const give = (item, userId) => {
+    remaining.set(item.id, remaining.get(item.id) - 1);
+    hasProduct(groupOf(item)).add(userId);
+    counts.set(userId, (counts.get(userId) || 0) + 1);
+    seen.add(`${item.id}:${userId}`);
+    result.push({ itemId: item.id, userId });
   };
 
   const contested = [];
@@ -96,6 +104,31 @@ export function allocate({ items, likes, seed, fixed = [] }) {
     // Array#sort is stable, so the shuffle decides among equal counts.
     pool.sort((a, b) => (counts.get(a) || 0) - (counts.get(b) || 0));
     giveProduct(product, pool.slice(0, qty));
+  }
+
+  // Leftovers: everyone who wanted a product now has one (or it ran out). Units that are still
+  // free go to people who liked that very item, even if they already have one of the product,
+  // since nobody else wants them. One unit at a time, to whoever has the fewest items, so
+  // several people wanting more share fairly. Nobody gets the same item twice.
+  const likersOfItem = new Map(); // itemId -> [userIds]
+  for (const { itemId, userId } of likes) {
+    if (!itemById.has(itemId)) continue;
+    if (!likersOfItem.has(itemId)) likersOfItem.set(itemId, []);
+    if (!likersOfItem.get(itemId).includes(userId)) likersOfItem.get(itemId).push(userId);
+  }
+  const tieBreak = new Map(shuffle([...new Set(likes.map((l) => l.userId))].sort((a, b) => a - b), rand).map((u, i) => [u, i]));
+  for (let progress = true; progress; ) {
+    progress = false;
+    for (const product of products.values()) {
+      for (const item of product.items) {
+        if (remaining.get(item.id) <= 0) continue;
+        const candidates = (likersOfItem.get(item.id) || []).filter((u) => !seen.has(`${item.id}:${u}`));
+        if (!candidates.length) continue;
+        candidates.sort((a, b) => (counts.get(a) || 0) - (counts.get(b) || 0) || tieBreak.get(a) - tieBreak.get(b));
+        give(item, candidates[0]);
+        progress = true;
+      }
+    }
   }
 
   return result;
