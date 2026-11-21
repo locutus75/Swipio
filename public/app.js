@@ -874,16 +874,33 @@ function renderChoices(c, items) {
 
 function renderResults(c, items) {
   if (c.resultsHidden) {
-    return mount(
+    // The outcome is a surprise: the bots keep "sorting" until a manager reveals it.
+    const stageHost = h('div', {});
+    mount(
       backBar('#/', c.name, countdown(c)),
       h(
         'div',
-        { class: 'card empty' },
-        h('div', { class: 'big' }, '🎁'),
-        h('h2', {}, "It's a surprise!"),
-        h('p', {}, 'This collection has closed and the items have been handed out. The organiser will reveal who gets what. Check back later!')
+        { class: 'card surprise-view' },
+        h('h2', {}, "It's a surprise! 🎁"),
+        h('p', { class: 'sub' }, 'The bots are busy handing everything out fairly. You\'ll see what you get as soon as the organiser reveals it.'),
+        stageHost
       )
     );
+    const stop = window.SwipioBots ? window.SwipioBots.mount(stageHost) : () => {};
+    // Check now and then whether the results have been revealed, and show them right away.
+    const poll = setInterval(async () => {
+      try {
+        const { collection } = await api('GET', `/api/collections/${c.id}`);
+        if (!collection.resultsHidden) render();
+      } catch {
+        /* try again next time */
+      }
+    }, 20000);
+    viewCleanups.push(() => {
+      stop();
+      clearInterval(poll);
+    });
+    return;
   }
   const won = items.filter((i) => i.won);
   const missed = items.filter((i) => i.swipe === 'like' && !i.won);

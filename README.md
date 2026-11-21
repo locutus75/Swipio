@@ -99,7 +99,9 @@ hand-out: once items are handed out again (or the collection is re-opened) they 
   not in (*Group Dopper?*).
 - **Surprise**: *🙈 Hide results* (Results tab, or the *Surprise* checkbox in Settings, also before
   the deadline) keeps who gets what hidden from participants; they see "It's a surprise!" until a
-  manager taps *👀 Reveal results*. Managers always see everything
+  manager taps *👀 Reveal results*. Meanwhile little robots busily (and not always calmly) sort
+  anonymous packages on their screen (`public/bots.js`), and the page shows the results as soon as
+  they are revealed. Managers always see everything
 - **Reset**: removes the whole allocation (who gets what, pickups and take-aways); a version is saved
   first. Afterwards use *Hand out* or reopen the collection.
 - **Versions**: before every change above (and before a restore or import) the allocation is saved
